@@ -1,0 +1,16 @@
+{
+	"name": "adf-bank-sm",
+	"properties": {
+		"trustModeClaimForMi": {
+			"value": "Disabled",
+			"editable": true,
+			"isExplicitlySet": false
+		}
+	},
+	"location": "switzerlandnorth",
+	"identity": {
+		"type": "SystemAssigned",
+		"principalId": "31551b17-59da-4831-a1fd-29577911e258",
+		"tenantId": "6b902693-1074-40aa-9e21-d89446a2ebb5"
+	}
+}
