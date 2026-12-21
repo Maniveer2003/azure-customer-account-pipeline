@@ -1,5 +1,5 @@
 {
-	"name": "DelimitedText1",
+	"name": "Blob",
 	"properties": {
 		"linkedServiceName": {
 			"referenceName": "AzureBlobStorage1",
