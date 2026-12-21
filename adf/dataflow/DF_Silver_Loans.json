@@ -25,7 +25,7 @@
 						"referenceName": "AzureDataLakeStorage1",
 						"type": "LinkedServiceReference"
 					},
-					"name": "sinkSilverAccounts"
+					"name": "sinkSilverLoans"
 				}
 			],
 			"transformations": [
@@ -42,7 +42,7 @@
 					"name": "filterBadValues"
 				},
 				{
-					"name": "exists1"
+					"name": "existsCustomer"
 				}
 			],
 			"scriptLines": [
@@ -91,12 +91,12 @@
 				"castAndClean filter(!isNull(loan_id) && !isNull(customer_id) && !isNull(loan_amount) && loan_amount > 0) ~> filterBadValues",
 				"filterBadValues, srcSilverCustomers exists(castAndClean@customer_id == srcSilverCustomers@customer_id,",
 				"     negate:false,",
-				"     broadcast: 'auto')~> exists1",
-				"exists1 sink(allowSchemaDrift: true,",
+				"     broadcast: 'auto')~> existsCustomer",
+				"existsCustomer sink(allowSchemaDrift: true,",
 				"     validateSchema: false,",
 				"     format: 'delta',",
 				"     fileSystem: 'silver',",
-				"     folderPath: 'accounts',",
+				"     folderPath: 'loans',",
 				"     deltaTruncate: true,",
 				"     mergeSchema: false,",
 				"     autoCompact: false,",
@@ -110,7 +110,7 @@
 				"     preCommands: [],",
 				"     postCommands: [],",
 				"     skipDuplicateMapInputs: true,",
-				"     skipDuplicateMapOutputs: true) ~> sinkSilverAccounts"
+				"     skipDuplicateMapOutputs: true) ~> sinkSilverLoans"
 			]
 		}
 	}
