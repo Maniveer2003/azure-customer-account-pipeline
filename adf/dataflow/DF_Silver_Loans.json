@@ -1,0 +1,117 @@
+{
+	"name": "DF_Silver_Loans",
+	"properties": {
+		"type": "MappingDataFlow",
+		"typeProperties": {
+			"sources": [
+				{
+					"linkedService": {
+						"referenceName": "AzureDataLakeStorage1",
+						"type": "LinkedServiceReference"
+					},
+					"name": "srcLoans"
+				},
+				{
+					"linkedService": {
+						"referenceName": "AzureDataLakeStorage1",
+						"type": "LinkedServiceReference"
+					},
+					"name": "srcSilverCustomers"
+				}
+			],
+			"sinks": [
+				{
+					"linkedService": {
+						"referenceName": "AzureDataLakeStorage1",
+						"type": "LinkedServiceReference"
+					},
+					"name": "sinkSilverAccounts"
+				}
+			],
+			"transformations": [
+				{
+					"name": "filterNullKey"
+				},
+				{
+					"name": "dedup"
+				},
+				{
+					"name": "castAndClean"
+				},
+				{
+					"name": "filterBadValues"
+				},
+				{
+					"name": "exists1"
+				}
+			],
+			"scriptLines": [
+				"source(output(",
+				"          loan_id as string,",
+				"          customer_id as string,",
+				"          loan_amount as string,",
+				"          interest_rate as string,",
+				"          loan_term as string",
+				"     ),",
+				"     useSchema: false,",
+				"     allowSchemaDrift: true,",
+				"     validateSchema: false,",
+				"     ignoreNoFilesFound: false,",
+				"     format: 'delimited',",
+				"     fileSystem: 'bronze',",
+				"     folderPath: 'loans',",
+				"     fileName: 'loans.csv',",
+				"     columnDelimiter: ',',",
+				"     escapeChar: '\\\\',",
+				"     quoteChar: '\\\"',",
+				"     columnNamesAsHeader: true) ~> srcLoans",
+				"source(output(",
+				"          customer_id as integer,",
+				"          first_name as string,",
+				"          last_name as string,",
+				"          address as string,",
+				"          city as string,",
+				"          state as string,",
+				"          zip as string",
+				"     ),",
+				"     allowSchemaDrift: true,",
+				"     validateSchema: false,",
+				"     ignoreNoFilesFound: false,",
+				"     format: 'delta',",
+				"     fileSystem: 'silver',",
+				"     folderPath: 'customers') ~> srcSilverCustomers",
+				"srcLoans filter(!isNull(loan_id) && trim(loan_id) != '') ~> filterNullKey",
+				"filterNullKey aggregate(groupBy(loan_id),",
+				"     each(match(name != 'loan_id'), $$ = first($$))) ~> dedup",
+				"dedup derive(loan_id = toInteger(trim(loan_id)),",
+				"          customer_id = toInteger(trim(customer_id)),",
+				"          loan_amount = (toDecimal(trim(loan_amount), 18, 2)),",
+				"          interest_rate = toDecimal(trim(interest_rate), 5, 2),",
+				"          loan_term = toInteger(trim(loan_term))) ~> castAndClean",
+				"castAndClean filter(!isNull(loan_id) && !isNull(customer_id) && !isNull(loan_amount) && loan_amount > 0) ~> filterBadValues",
+				"filterBadValues, srcSilverCustomers exists(castAndClean@customer_id == srcSilverCustomers@customer_id,",
+				"     negate:false,",
+				"     broadcast: 'auto')~> exists1",
+				"exists1 sink(allowSchemaDrift: true,",
+				"     validateSchema: false,",
+				"     format: 'delta',",
+				"     fileSystem: 'silver',",
+				"     folderPath: 'accounts',",
+				"     deltaTruncate: true,",
+				"     mergeSchema: false,",
+				"     autoCompact: false,",
+				"     optimizedWrite: false,",
+				"     vacuum: 0,",
+				"     deletable: false,",
+				"     insertable: true,",
+				"     updateable: false,",
+				"     upsertable: false,",
+				"     umask: 0022,",
+				"     preCommands: [],",
+				"     postCommands: [],",
+				"     skipDuplicateMapInputs: true,",
+				"     skipDuplicateMapOutputs: true) ~> sinkSilverAccounts"
+			]
+		}
+	}
+}
