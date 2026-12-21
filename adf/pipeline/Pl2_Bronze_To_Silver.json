@@ -29,7 +29,14 @@
 			{
 				"name": "Run_Silver_Accounts",
 				"type": "ExecuteDataFlow",
-				"dependsOn": [],
+				"dependsOn": [
+					{
+						"activity": "Run_Silver_Customers",
+						"dependencyConditions": [
+							"Succeeded"
+						]
+					}
+				],
 				"policy": {
 					"timeout": "0.12:00:00",
 					"retry": 0,
@@ -41,6 +48,37 @@
 				"typeProperties": {
 					"dataflow": {
 						"referenceName": "DF_Silver_Accounts",
+						"type": "DataFlowReference"
+					},
+					"compute": {
+						"coreCount": 8,
+						"computeType": "General"
+					},
+					"traceLevel": "Fine"
+				}
+			},
+			{
+				"name": "Run_Silver_Loans",
+				"type": "ExecuteDataFlow",
+				"dependsOn": [
+					{
+						"activity": "Run_Silver_Customers",
+						"dependencyConditions": [
+							"Succeeded"
+						]
+					}
+				],
+				"policy": {
+					"timeout": "0.12:00:00",
+					"retry": 0,
+					"retryIntervalInSeconds": 30,
+					"secureOutput": false,
+					"secureInput": false
+				},
+				"userProperties": [],
+				"typeProperties": {
+					"dataflow": {
+						"referenceName": "DF_Silver_Loans",
 						"type": "DataFlowReference"
 					},
 					"compute": {
