@@ -13,8 +13,29 @@
 					"description": "Read customers CSV from bronze"
 				}
 			],
-			"sinks": [],
-			"transformations": [],
+			"sinks": [
+				{
+					"linkedService": {
+						"referenceName": "AzureDataLakeStorage1",
+						"type": "LinkedServiceReference"
+					},
+					"name": "sinkSilverCustomers"
+				}
+			],
+			"transformations": [
+				{
+					"name": "FilterNullKey"
+				},
+				{
+					"name": "dedup"
+				},
+				{
+					"name": "castAndClean"
+				},
+				{
+					"name": "filterBadValues"
+				}
+			],
 			"scriptLines": [
 				"source(output(",
 				"          customer_id as string,",
@@ -36,7 +57,37 @@
 				"     columnDelimiter: ',',",
 				"     escapeChar: '\\\\',",
 				"     quoteChar: '\\\"',",
-				"     columnNamesAsHeader: true) ~> srcCustomers"
+				"     columnNamesAsHeader: true) ~> srcCustomers",
+				"srcCustomers filter(!isNull(customer_id) && trim(customer_id) != '') ~> FilterNullKey",
+				"FilterNullKey aggregate(groupBy(customer_id),",
+				"     each(match(name != 'customer_id'), $$ = first($$))) ~> dedup",
+				"dedup derive(customer_id = toInteger(trim(customer_id)),",
+				"          first_name = initCap(trim(first_name)),",
+				"          last_name = initCap(trim(last_name)),",
+				"          address = trim(address),",
+				"          city = trim(city),",
+				"          state = iif(isNull(state) || trim(state) == '', 'Unknown', upper(trim(state))),",
+				"          zip = iif(isNull(zip) || trim(zip) == '', 'Unknown', upper(trim(zip)))) ~> castAndClean",
+				"castAndClean filter(!isNull(customer_id)) ~> filterBadValues",
+				"filterBadValues sink(allowSchemaDrift: true,",
+				"     validateSchema: false,",
+				"     format: 'delta',",
+				"     fileSystem: 'silver',",
+				"     folderPath: 'customers',",
+				"     deltaTruncate: true,",
+				"     mergeSchema: false,",
+				"     autoCompact: false,",
+				"     optimizedWrite: false,",
+				"     vacuum: 0,",
+				"     deletable: false,",
+				"     insertable: true,",
+				"     updateable: false,",
+				"     upsertable: false,",
+				"     umask: 0022,",
+				"     preCommands: [],",
+				"     postCommands: [],",
+				"     skipDuplicateMapInputs: true,",
+				"     skipDuplicateMapOutputs: true) ~> sinkSilverCustomers"
 			]
 		}
 	}
