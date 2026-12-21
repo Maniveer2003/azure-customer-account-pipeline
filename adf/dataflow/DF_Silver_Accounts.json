@@ -1,0 +1,115 @@
+{
+	"name": "DF_Silver_Accounts",
+	"properties": {
+		"type": "MappingDataFlow",
+		"typeProperties": {
+			"sources": [
+				{
+					"linkedService": {
+						"referenceName": "AzureDataLakeStorage1",
+						"type": "LinkedServiceReference"
+					},
+					"name": "srcAccounts"
+				},
+				{
+					"linkedService": {
+						"referenceName": "AzureDataLakeStorage1",
+						"type": "LinkedServiceReference"
+					},
+					"name": "srcSilverCustomers"
+				}
+			],
+			"sinks": [
+				{
+					"linkedService": {
+						"referenceName": "AzureDataLakeStorage1",
+						"type": "LinkedServiceReference"
+					},
+					"name": "sinkSilverAccounts"
+				}
+			],
+			"transformations": [
+				{
+					"name": "filterNullKey"
+				},
+				{
+					"name": "dedup"
+				},
+				{
+					"name": "castAndClean"
+				},
+				{
+					"name": "filterBadValues"
+				},
+				{
+					"name": "exists1"
+				}
+			],
+			"scriptLines": [
+				"source(output(",
+				"          account_id as string,",
+				"          customer_id as string,",
+				"          account_type as string,",
+				"          balance as string",
+				"     ),",
+				"     useSchema: false,",
+				"     allowSchemaDrift: true,",
+				"     validateSchema: false,",
+				"     ignoreNoFilesFound: false,",
+				"     format: 'delimited',",
+				"     fileSystem: 'bronze',",
+				"     folderPath: 'accounts',",
+				"     fileName: 'accounts.csv',",
+				"     columnDelimiter: ',',",
+				"     escapeChar: '\\\\',",
+				"     quoteChar: '\\\"',",
+				"     columnNamesAsHeader: true) ~> srcAccounts",
+				"source(output(",
+				"          customer_id as integer,",
+				"          first_name as string,",
+				"          last_name as string,",
+				"          address as string,",
+				"          city as string,",
+				"          state as string,",
+				"          zip as string",
+				"     ),",
+				"     allowSchemaDrift: true,",
+				"     validateSchema: false,",
+				"     ignoreNoFilesFound: false,",
+				"     format: 'delta',",
+				"     fileSystem: 'silver',",
+				"     folderPath: 'customers') ~> srcSilverCustomers",
+				"srcAccounts filter(!isNull(account_id) && trim(account_id) != '') ~> filterNullKey",
+				"filterNullKey aggregate(groupBy(account_id),",
+				"     each(match(name != 'account_id'), $$ = first($$))) ~> dedup",
+				"dedup derive(account_id = toInteger(trim(account_id)),",
+				"          customer_id = toInteger(trim(customer_id)),",
+				"          account_type = iif(isNull(account_type) || trim(account_type) == '', 'Unknown', initCap(trim(account_type))),",
+				"          balance = toDecimal(trim(balance), 18, 2)) ~> castAndClean",
+				"castAndClean filter(!isNull(account_id) && !isNull(customer_id) && !isNull(balance)) ~> filterBadValues",
+				"filterBadValues, srcSilverCustomers exists(castAndClean@customer_id == srcSilverCustomers@customer_id,",
+				"     negate:false,",
+				"     broadcast: 'auto')~> exists1",
+				"exists1 sink(allowSchemaDrift: true,",
+				"     validateSchema: false,",
+				"     format: 'delta',",
+				"     fileSystem: 'silver',",
+				"     folderPath: 'accounts',",
+				"     deltaTruncate: true,",
+				"     mergeSchema: false,",
+				"     autoCompact: false,",
+				"     optimizedWrite: false,",
+				"     vacuum: 0,",
+				"     deletable: false,",
+				"     insertable: true,",
+				"     updateable: false,",
+				"     upsertable: false,",
+				"     umask: 0022,",
+				"     preCommands: [],",
+				"     postCommands: [],",
+				"     skipDuplicateMapInputs: true,",
+				"     skipDuplicateMapOutputs: true) ~> sinkSilverAccounts"
+			]
+		}
+	}
+}
