@@ -259,6 +259,82 @@
 							},
 							"traceLevel": "Fine"
 						}
+					},
+					{
+						"name": "Run_Silver_Transactions",
+						"type": "ExecuteDataFlow",
+						"dependsOn": [
+							{
+								"activity": "Run_Silver_Accounts",
+								"dependencyConditions": [
+									"Succeeded"
+								]
+							}
+						],
+						"policy": {
+							"timeout": "0.12:00:00",
+							"retry": 0,
+							"retryIntervalInSeconds": 30,
+							"secureOutput": false,
+							"secureInput": false
+						},
+						"userProperties": [],
+						"typeProperties": {
+							"dataflow": {
+								"referenceName": "DF_Silver_Transactions",
+								"type": "DataFlowReference",
+								"parameters": {},
+								"datasetParameters": {
+									"srcTransactions": {},
+									"srcSilverAccounts": {},
+									"sinkSilverAccounts": {}
+								}
+							},
+							"staging": {},
+							"compute": {
+								"coreCount": 8,
+								"computeType": "General"
+							},
+							"traceLevel": "Fine"
+						}
+					},
+					{
+						"name": "Run_Silver_LoanPayments",
+						"type": "ExecuteDataFlow",
+						"dependsOn": [
+							{
+								"activity": "Run_Silver_Loans",
+								"dependencyConditions": [
+									"Succeeded"
+								]
+							}
+						],
+						"policy": {
+							"timeout": "0.12:00:00",
+							"retry": 0,
+							"retryIntervalInSeconds": 30,
+							"secureOutput": false,
+							"secureInput": false
+						},
+						"userProperties": [],
+						"typeProperties": {
+							"dataflow": {
+								"referenceName": "DF_Silver_LoanPayments",
+								"type": "DataFlowReference",
+								"parameters": {},
+								"datasetParameters": {
+									"srcLoanPayments": {},
+									"srcSilverLoans": {},
+									"sinkSilverLoanPayments": {}
+								}
+							},
+							"staging": {},
+							"compute": {
+								"coreCount": 8,
+								"computeType": "General"
+							},
+							"traceLevel": "Fine"
+						}
 					}
 				],
 				"policy": {
@@ -269,7 +345,9 @@
 			"dependsOn": [
 				"[concat(variables('factoryId'), '/dataflows/DF_Silver_Customers')]",
 				"[concat(variables('factoryId'), '/dataflows/DF_Silver_Accounts')]",
-				"[concat(variables('factoryId'), '/dataflows/DF_Silver_Loans')]"
+				"[concat(variables('factoryId'), '/dataflows/DF_Silver_Loans')]",
+				"[concat(variables('factoryId'), '/dataflows/DF_Silver_Transactions')]",
+				"[concat(variables('factoryId'), '/dataflows/DF_Silver_LoanPayments')]"
 			]
 		},
 		{
@@ -663,6 +741,124 @@
 			]
 		},
 		{
+			"name": "[concat(parameters('factoryName'), '/DF_Silver_LoanPayments')]",
+			"type": "Microsoft.DataFactory/factories/dataflows",
+			"apiVersion": "2018-06-01",
+			"properties": {
+				"type": "MappingDataFlow",
+				"typeProperties": {
+					"sources": [
+						{
+							"linkedService": {
+								"referenceName": "AzureDataLakeStorage1",
+								"type": "LinkedServiceReference"
+							},
+							"name": "srcLoanPayments"
+						},
+						{
+							"linkedService": {
+								"referenceName": "AzureDataLakeStorage1",
+								"type": "LinkedServiceReference"
+							},
+							"name": "srcSilverLoans"
+						}
+					],
+					"sinks": [
+						{
+							"linkedService": {
+								"referenceName": "AzureDataLakeStorage1",
+								"type": "LinkedServiceReference"
+							},
+							"name": "sinkSilverLoanPayments"
+						}
+					],
+					"transformations": [
+						{
+							"name": "filterNullKey"
+						},
+						{
+							"name": "dedup"
+						},
+						{
+							"name": "castAndClean"
+						},
+						{
+							"name": "filterBadValues"
+						},
+						{
+							"name": "existsLoan"
+						}
+					],
+					"scriptLines": [
+						"source(output(",
+						"          payment_id as string,",
+						"          loan_id as string,",
+						"          payment_date as string,",
+						"          payment_amount as string",
+						"     ),",
+						"     useSchema: false,",
+						"     allowSchemaDrift: true,",
+						"     validateSchema: false,",
+						"     ignoreNoFilesFound: false,",
+						"     format: 'delimited',",
+						"     fileSystem: 'bronze',",
+						"     folderPath: 'loan_payments',",
+						"     fileName: 'loan_payments.csv',",
+						"     columnDelimiter: ',',",
+						"     escapeChar: '\\\\',",
+						"     quoteChar: '\\\"',",
+						"     columnNamesAsHeader: true) ~> srcLoanPayments",
+						"source(output(",
+						"          loan_id as integer,",
+						"          customer_id as integer,",
+						"          loan_amount as decimal(18,2),",
+						"          interest_rate as decimal(5,2),",
+						"          loan_term as integer",
+						"     ),",
+						"     allowSchemaDrift: true,",
+						"     validateSchema: false,",
+						"     ignoreNoFilesFound: false,",
+						"     format: 'delta',",
+						"     fileSystem: 'silver',",
+						"     folderPath: 'loans') ~> srcSilverLoans",
+						"srcLoanPayments filter(!isNull(payment_id) && trim(payment_id) != '') ~> filterNullKey",
+						"filterNullKey aggregate(groupBy(payment_id),",
+						"     each(match(name!='payment_id'), $$ = first($$))) ~> dedup",
+						"dedup derive(payment_id = toInteger(trim(payment_id)),",
+						"          loan_id = toInteger(trim(loan_id)),",
+						"          payment_date = toDate(trim(payment_date), 'yyyy-MM-dd'),",
+						"          payment_amount = toDecimal(trim(payment_amount), 18, 2)) ~> castAndClean",
+						"castAndClean filter(!isNull(payment_id) && !isNull(loan_id) && !isNull(payment_date) && !isNull(payment_amount) && payment_amount > 0) ~> filterBadValues",
+						"filterBadValues, srcSilverLoans exists(castAndClean@loan_id == srcSilverLoans@loan_id,",
+						"     negate:false,",
+						"     broadcast: 'auto')~> existsLoan",
+						"existsLoan sink(allowSchemaDrift: true,",
+						"     validateSchema: false,",
+						"     format: 'delta',",
+						"     fileSystem: 'silver',",
+						"     folderPath: 'loan_payments',",
+						"     deltaTruncate: true,",
+						"     mergeSchema: false,",
+						"     autoCompact: false,",
+						"     optimizedWrite: false,",
+						"     vacuum: 0,",
+						"     deletable: false,",
+						"     insertable: true,",
+						"     updateable: false,",
+						"     upsertable: false,",
+						"     umask: 0022,",
+						"     preCommands: [],",
+						"     postCommands: [],",
+						"     skipDuplicateMapInputs: true,",
+						"     skipDuplicateMapOutputs: true) ~> sinkSilverLoanPayments"
+					]
+				}
+			},
+			"dependsOn": [
+				"[concat(variables('factoryId'), '/linkedServices/AzureDataLakeStorage1')]"
+			]
+		},
+		{
 			"name": "[concat(parameters('factoryName'), '/DF_Silver_Loans')]",
 			"type": "Microsoft.DataFactory/factories/dataflows",
 			"apiVersion": "2018-06-01",
@@ -777,6 +973,125 @@
 						"     postCommands: [],",
 						"     skipDuplicateMapInputs: true,",
 						"     skipDuplicateMapOutputs: true) ~> sinkSilverLoans"
+					]
+				}
+			},
+			"dependsOn": [
+				"[concat(variables('factoryId'), '/linkedServices/AzureDataLakeStorage1')]"
+			]
+		},
+		{
+			"name": "[concat(parameters('factoryName'), '/DF_Silver_Transactions')]",
+			"type": "Microsoft.DataFactory/factories/dataflows",
+			"apiVersion": "2018-06-01",
+			"properties": {
+				"type": "MappingDataFlow",
+				"typeProperties": {
+					"sources": [
+						{
+							"linkedService": {
+								"referenceName": "AzureDataLakeStorage1",
+								"type": "LinkedServiceReference"
+							},
+							"name": "srcTransactions"
+						},
+						{
+							"linkedService": {
+								"referenceName": "AzureDataLakeStorage1",
+								"type": "LinkedServiceReference"
+							},
+							"name": "srcSilverAccounts"
+						}
+					],
+					"sinks": [
+						{
+							"linkedService": {
+								"referenceName": "AzureDataLakeStorage1",
+								"type": "LinkedServiceReference"
+							},
+							"name": "sinkSilverAccounts"
+						}
+					],
+					"transformations": [
+						{
+							"name": "filterNullKey"
+						},
+						{
+							"name": "dedup"
+						},
+						{
+							"name": "castAndClean"
+						},
+						{
+							"name": "filterBadValues"
+						},
+						{
+							"name": "existsAccount"
+						}
+					],
+					"scriptLines": [
+						"source(output(",
+						"          transaction_id as string,",
+						"          account_id as string,",
+						"          transaction_date as string,",
+						"          transaction_amount as string,",
+						"          transaction_type as string",
+						"     ),",
+						"     useSchema: false,",
+						"     allowSchemaDrift: true,",
+						"     validateSchema: false,",
+						"     ignoreNoFilesFound: false,",
+						"     format: 'delimited',",
+						"     fileSystem: 'bronze',",
+						"     folderPath: 'transactions',",
+						"     fileName: 'transactions.csv',",
+						"     columnDelimiter: ',',",
+						"     escapeChar: '\\\\',",
+						"     quoteChar: '\\\"',",
+						"     columnNamesAsHeader: true) ~> srcTransactions",
+						"source(output(",
+						"          account_id as integer,",
+						"          customer_id as integer,",
+						"          account_type as string,",
+						"          balance as decimal(18,2)",
+						"     ),",
+						"     allowSchemaDrift: true,",
+						"     validateSchema: false,",
+						"     ignoreNoFilesFound: false,",
+						"     format: 'delta',",
+						"     fileSystem: 'silver',",
+						"     folderPath: 'accounts') ~> srcSilverAccounts",
+						"srcTransactions filter(!isNull(transaction_id) && trim(transaction_id) != '') ~> filterNullKey",
+						"filterNullKey aggregate(groupBy(transaction_id),",
+						"     each(match(name!='transaction_id'), $$ = first($$))) ~> dedup",
+						"dedup derive(transaction_id = toInteger(trim(transaction_id)),",
+						"          account_id = toInteger(trim(account_id)),",
+						"          transaction_date = toDate(trim(transaction_date), 'yyyy-MM-dd'),",
+						"          transaction_amount = toDecimal(trim(transaction_amount), 18, 2),",
+						"          transaction_type = initCap(trim(transaction_type))) ~> castAndClean",
+						"castAndClean filter(!isNull(transaction_id) && !isNull(account_id) && !isNull(transaction_date) && !isNull(transaction_amount)) ~> filterBadValues",
+						"filterBadValues, srcSilverAccounts exists(castAndClean@account_id == srcSilverAccounts@account_id,",
+						"     negate:false,",
+						"     broadcast: 'auto')~> existsAccount",
+						"existsAccount sink(allowSchemaDrift: true,",
+						"     validateSchema: false,",
+						"     format: 'delta',",
+						"     fileSystem: 'silver',",
+						"     folderPath: 'transactions',",
+						"     deltaTruncate: true,",
+						"     mergeSchema: false,",
+						"     autoCompact: false,",
+						"     optimizedWrite: false,",
+						"     vacuum: 0,",
+						"     deletable: false,",
+						"     insertable: true,",
+						"     updateable: false,",
+						"     upsertable: false,",
+						"     umask: 0022,",
+						"     preCommands: [],",
+						"     postCommands: [],",
+						"     skipDuplicateMapInputs: true,",
+						"     skipDuplicateMapOutputs: true) ~> sinkSilverAccounts"
 					]
 				}
 			},
