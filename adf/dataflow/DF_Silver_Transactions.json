@@ -1,0 +1,114 @@
+{
+	"name": "DF_Silver_Transactions",
+	"properties": {
+		"type": "MappingDataFlow",
+		"typeProperties": {
+			"sources": [
+				{
+					"linkedService": {
+						"referenceName": "AzureDataLakeStorage1",
+						"type": "LinkedServiceReference"
+					},
+					"name": "srcTransactions"
+				},
+				{
+					"linkedService": {
+						"referenceName": "AzureDataLakeStorage1",
+						"type": "LinkedServiceReference"
+					},
+					"name": "srcSilverAccounts"
+				}
+			],
+			"sinks": [
+				{
+					"linkedService": {
+						"referenceName": "AzureDataLakeStorage1",
+						"type": "LinkedServiceReference"
+					},
+					"name": "sinkSilverAccounts"
+				}
+			],
+			"transformations": [
+				{
+					"name": "filterNullKey"
+				},
+				{
+					"name": "dedup"
+				},
+				{
+					"name": "castAndClean"
+				},
+				{
+					"name": "filterBadValues"
+				},
+				{
+					"name": "existsAccount"
+				}
+			],
+			"scriptLines": [
+				"source(output(",
+				"          transaction_id as string,",
+				"          account_id as string,",
+				"          transaction_date as string,",
+				"          transaction_amount as string,",
+				"          transaction_type as string",
+				"     ),",
+				"     useSchema: false,",
+				"     allowSchemaDrift: true,",
+				"     validateSchema: false,",
+				"     ignoreNoFilesFound: false,",
+				"     format: 'delimited',",
+				"     fileSystem: 'bronze',",
+				"     folderPath: 'transactions',",
+				"     fileName: 'transactions.csv',",
+				"     columnDelimiter: ',',",
+				"     escapeChar: '\\\\',",
+				"     quoteChar: '\\\"',",
+				"     columnNamesAsHeader: true) ~> srcTransactions",
+				"source(output(",
+				"          account_id as integer,",
+				"          customer_id as integer,",
+				"          account_type as string,",
+				"          balance as decimal(18,2)",
+				"     ),",
+				"     allowSchemaDrift: true,",
+				"     validateSchema: false,",
+				"     ignoreNoFilesFound: false,",
+				"     format: 'delta',",
+				"     fileSystem: 'silver',",
+				"     folderPath: 'accounts') ~> srcSilverAccounts",
+				"srcTransactions filter(!isNull(transaction_id) && trim(transaction_id) != '') ~> filterNullKey",
+				"filterNullKey aggregate(groupBy(transaction_id),",
+				"     each(match(name != 'transaction_id'), $$ = first($$))) ~> dedup",
+				"dedup derive(transaction_id = toInteger(trim(transaction_id)),",
+				"          account_id = toInteger(trim(account_id)),",
+				"          transaction_date = toDate(trim(transaction_date), 'yyyy-MM-dd'),",
+				"          transaction_amount = toDecimal(trim(transaction_amount), 18, 2),",
+				"          transaction_type = initCap(trim(transaction_type))) ~> castAndClean",
+				"castAndClean filter(!isNull(transaction_id) && !isNull(account_id) && !isNull(transaction_date) && !isNull(transaction_amount)) ~> filterBadValues",
+				"filterBadValues, srcSilverAccounts exists(castAndClean@account_id == srcSilverAccounts@account_id,",
+				"     negate:false,",
+				"     broadcast: 'auto')~> existsAccount",
+				"existsAccount sink(allowSchemaDrift: true,",
+				"     validateSchema: false,",
+				"     format: 'delta',",
+				"     fileSystem: 'silver',",
+				"     folderPath: 'transactions',",
+				"     deltaTruncate: true,",
+				"     mergeSchema: false,",
+				"     autoCompact: false,",
+				"     optimizedWrite: false,",
+				"     vacuum: 0,",
+				"     deletable: false,",
+				"     insertable: true,",
+				"     updateable: false,",
+				"     upsertable: false,",
+				"     umask: 0022,",
+				"     preCommands: [],",
+				"     postCommands: [],",
+				"     skipDuplicateMapInputs: true,",
+				"     skipDuplicateMapOutputs: true) ~> sinkSilverAccounts"
+			]
+		}
+	}
+}
