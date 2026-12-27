@@ -10,10 +10,21 @@
 						"type": "LinkedServiceReference"
 					},
 					"name": "srcSilverAccounts"
+				},
+				{
+					"linkedService": {
+						"referenceName": "AzureDataLakeStorage1",
+						"type": "LinkedServiceReference"
+					},
+					"name": "srcSilverCustomers"
 				}
 			],
 			"sinks": [],
-			"transformations": [],
+			"transformations": [
+				{
+					"name": "joinCustomer"
+				}
+			],
 			"scriptLines": [
 				"source(output(",
 				"          account_id as integer,",
@@ -26,7 +37,27 @@
 				"     ignoreNoFilesFound: false,",
 				"     format: 'delta',",
 				"     fileSystem: 'silver',",
-				"     folderPath: 'accounts') ~> srcSilverAccounts"
+				"     folderPath: 'accounts') ~> srcSilverAccounts",
+				"source(output(",
+				"          customer_id as integer,",
+				"          first_name as string,",
+				"          last_name as string,",
+				"          address as string,",
+				"          city as string,",
+				"          state as string,",
+				"          zip as string",
+				"     ),",
+				"     allowSchemaDrift: true,",
+				"     validateSchema: false,",
+				"     ignoreNoFilesFound: false,",
+				"     format: 'delta',",
+				"     fileSystem: 'silver',",
+				"     folderPath: 'customers') ~> srcSilverCustomers",
+				"srcSilverAccounts, srcSilverCustomers join(srcSilverAccounts@customer_id == srcSilverCustomers@customer_id,",
+				"     joinType:'inner',",
+				"     matchType:'exact',",
+				"     ignoreSpaces: false,",
+				"     broadcast: 'auto')~> joinCustomer"
 			]
 		}
 	}
