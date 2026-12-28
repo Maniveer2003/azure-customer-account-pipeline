@@ -1,0 +1,52 @@
+{
+	"name": "Pl3_Silver_To_Sql",
+	"properties": {
+		"activities": [
+			{
+				"name": "Run_Sql_Upsert",
+				"type": "ExecuteDataFlow",
+				"dependsOn": [],
+				"policy": {
+					"timeout": "0.12:00:00",
+					"retry": 0,
+					"retryIntervalInSeconds": 30,
+					"secureOutput": false,
+					"secureInput": false
+				},
+				"userProperties": [],
+				"typeProperties": {
+					"dataflow": {
+						"referenceName": "DF_Sql_Upsert_CustomerAccounts",
+						"type": "DataFlowReference",
+						"datasetParameters": {
+							"srcSqlTarget": {
+								"schemaName": "@pipeline().parameters.sqlSchema",
+								"tableName": "@pipeline().parameters.sqlTable"
+							},
+							"sinkSql": {
+								"schemaName": "@pipeline().parameters.sqlSchema",
+								"tableName": "@pipeline().parameters.sqlTable"
+							}
+						}
+					},
+					"compute": {
+						"coreCount": 8,
+						"computeType": "General"
+					},
+					"traceLevel": "Fine"
+				}
+			}
+		],
+		"parameters": {
+			"sqlSchema": {
+				"type": "string",
+				"defaultValue": "dbo"
+			},
+			"sqlTable": {
+				"type": "string",
+				"defaultValue": "customer_accounts"
+			}
+		},
+		"annotations": []
+	}
+}
