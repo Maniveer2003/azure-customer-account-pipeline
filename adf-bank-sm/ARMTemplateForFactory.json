@@ -1098,6 +1098,377 @@
 			"dependsOn": [
 				"[concat(variables('factoryId'), '/linkedServices/AzureDataLakeStorage1')]"
 			]
+		},
+		{
+			"name": "[concat(parameters('factoryName'), '/AzureSqlTable1')]",
+			"type": "Microsoft.DataFactory/factories/datasets",
+			"apiVersion": "2018-06-01",
+			"properties": {
+				"linkedServiceName": {
+					"referenceName": "AzureSqlDatabase1",
+					"type": "LinkedServiceReference"
+				},
+				"parameters": {
+					"schemaName": {
+						"type": "string",
+						"defaultValue": "dbo"
+					},
+					"tableName": {
+						"type": "string",
+						"defaultValue": "customer_accounts"
+					}
+				},
+				"annotations": [],
+				"type": "AzureSqlTable",
+				"schema": [],
+				"typeProperties": {
+					"schema": "@dataset().schemaName",
+					"table": "@dataset().tableName"
+				}
+			},
+			"dependsOn": [
+				"[concat(variables('factoryId'), '/linkedServices/AzureSqlDatabase1')]"
+			]
+		},
+		{
+			"name": "[concat(parameters('factoryName'), '/DF_Sql_Upsert_CustomerAccounts')]",
+			"type": "Microsoft.DataFactory/factories/dataflows",
+			"apiVersion": "2018-06-01",
+			"properties": {
+				"type": "MappingDataFlow",
+				"typeProperties": {
+					"sources": [
+						{
+							"linkedService": {
+								"referenceName": "AzureDataLakeStorage1",
+								"type": "LinkedServiceReference"
+							},
+							"name": "srcSilverAccounts"
+						},
+						{
+							"linkedService": {
+								"referenceName": "AzureDataLakeStorage1",
+								"type": "LinkedServiceReference"
+							},
+							"name": "srcSilverCustomers"
+						},
+						{
+							"dataset": {
+								"referenceName": "AzureSqlTable1",
+								"type": "DatasetReference"
+							},
+							"name": "srcSqlTarget"
+						}
+					],
+					"sinks": [
+						{
+							"dataset": {
+								"referenceName": "AzureSqlTable1",
+								"type": "DatasetReference"
+							},
+							"name": "sinkSql"
+						}
+					],
+					"transformations": [
+						{
+							"name": "joinCustomer"
+						},
+						{
+							"name": "selectColumns"
+						},
+						{
+							"name": "addHash"
+						},
+						{
+							"name": "lookupTarget"
+						},
+						{
+							"name": "filterChanged"
+						},
+						{
+							"name": "selectFinal"
+						},
+						{
+							"name": "addTimestamp"
+						},
+						{
+							"name": "upsertRows"
+						}
+					],
+					"scriptLines": [
+						"source(output(",
+						"          account_id as integer,",
+						"          customer_id as integer,",
+						"          account_type as string,",
+						"          balance as decimal(18,2)",
+						"     ),",
+						"     allowSchemaDrift: true,",
+						"     validateSchema: false,",
+						"     ignoreNoFilesFound: false,",
+						"     format: 'delta',",
+						"     fileSystem: 'silver',",
+						"     folderPath: 'accounts') ~> srcSilverAccounts",
+						"source(output(",
+						"          customer_id as integer,",
+						"          first_name as string,",
+						"          last_name as string,",
+						"          address as string,",
+						"          city as string,",
+						"          state as string,",
+						"          zip as string",
+						"     ),",
+						"     allowSchemaDrift: true,",
+						"     validateSchema: false,",
+						"     ignoreNoFilesFound: false,",
+						"     format: 'delta',",
+						"     fileSystem: 'silver',",
+						"     folderPath: 'customers') ~> srcSilverCustomers",
+						"source(output(",
+						"          tgt_account_id as integer,",
+						"          existing_hash as string",
+						"     ),",
+						"     allowSchemaDrift: true,",
+						"     validateSchema: false,",
+						"     isolationLevel: 'READ_UNCOMMITTED',",
+						"     query: 'SELECT account_id AS tgt_account_id, row_hash AS existing_hash FROM dbo.customer_accounts',",
+						"     format: 'query') ~> srcSqlTarget",
+						"srcSilverAccounts, srcSilverCustomers join(srcSilverAccounts@customer_id == srcSilverCustomers@customer_id,",
+						"     joinType:'inner',",
+						"     matchType:'exact',",
+						"     ignoreSpaces: false,",
+						"     broadcast: 'auto')~> joinCustomer",
+						"joinCustomer select(mapColumn(",
+						"          account_id,",
+						"          customer_id = srcSilverAccounts@customer_id,",
+						"          account_type,",
+						"          balance,",
+						"          first_name,",
+						"          last_name,",
+						"          address,",
+						"          city,",
+						"          state,",
+						"          zip",
+						"     ),",
+						"     skipDuplicateMapInputs: true,",
+						"     skipDuplicateMapOutputs: true) ~> selectColumns",
+						"selectColumns derive(full_name = concat(first_name, ' ', last_name),",
+						"          row_hash = sha2(256, account_id, customer_id, account_type, balance, first_name, last_name, address, city, state, zip)) ~> addHash",
+						"addHash, srcSqlTarget lookup(account_id == tgt_account_id,",
+						"     multiple: false,",
+						"     pickup: 'any',",
+						"     broadcast: 'auto')~> lookupTarget",
+						"lookupTarget filter(isNull(existing_hash) || existing_hash != row_hash) ~> filterChanged",
+						"filterChanged select(mapColumn(",
+						"          account_id,",
+						"          customer_id,",
+						"          account_type,",
+						"          balance,",
+						"          first_name,",
+						"          last_name,",
+						"          address,",
+						"          city,",
+						"          state,",
+						"          zip,",
+						"          full_name,",
+						"          row_hash",
+						"     ),",
+						"     skipDuplicateMapInputs: true,",
+						"     skipDuplicateMapOutputs: true) ~> selectFinal",
+						"selectFinal derive(last_updated = currentTimestamp()) ~> addTimestamp",
+						"addTimestamp alterRow(upsertIf(true())) ~> upsertRows",
+						"upsertRows sink(allowSchemaDrift: true,",
+						"     validateSchema: false,",
+						"     deletable:false,",
+						"     insertable:false,",
+						"     updateable:false,",
+						"     upsertable:true,",
+						"     keys:['account_id'],",
+						"     format: 'table',",
+						"     skipDuplicateMapInputs: true,",
+						"     skipDuplicateMapOutputs: true,",
+						"     errorHandlingOption: 'stopOnFirstError') ~> sinkSql"
+					]
+				}
+			},
+			"dependsOn": [
+				"[concat(variables('factoryId'), '/linkedServices/AzureDataLakeStorage1')]",
+				"[concat(variables('factoryId'), '/datasets/AzureSqlTable1')]"
+			]
+		},
+		{
+			"name": "[concat(parameters('factoryName'), '/Pl3_Silver_To_Sql')]",
+			"type": "Microsoft.DataFactory/factories/pipelines",
+			"apiVersion": "2018-06-01",
+			"properties": {
+				"activities": [
+					{
+						"name": "Run_Sql_Upsert",
+						"type": "ExecuteDataFlow",
+						"dependsOn": [],
+						"policy": {
+							"timeout": "0.12:00:00",
+							"retry": 0,
+							"retryIntervalInSeconds": 30,
+							"secureOutput": false,
+							"secureInput": false
+						},
+						"userProperties": [],
+						"typeProperties": {
+							"dataflow": {
+								"referenceName": "DF_Sql_Upsert_CustomerAccounts",
+								"type": "DataFlowReference",
+								"parameters": {},
+								"datasetParameters": {
+									"srcSilverAccounts": {},
+									"srcSilverCustomers": {},
+									"srcSqlTarget": {
+										"schemaName": "@pipeline().parameters.sqlSchema",
+										"tableName": "@pipeline().parameters.sqlTable"
+									},
+									"sinkSql": {
+										"schemaName": "@pipeline().parameters.sqlSchema",
+										"tableName": "@pipeline().parameters.sqlTable"
+									}
+								}
+							},
+							"staging": {},
+							"compute": {
+								"coreCount": 8,
+								"computeType": "General"
+							},
+							"traceLevel": "Fine"
+						}
+					}
+				],
+				"policy": {
+					"elapsedTimeMetric": {}
+				},
+				"parameters": {
+					"sqlSchema": {
+						"type": "string",
+						"defaultValue": "dbo"
+					},
+					"sqlTable": {
+						"type": "string",
+						"defaultValue": "customer_accounts"
+					}
+				},
+				"annotations": []
+			},
+			"dependsOn": [
+				"[concat(variables('factoryId'), '/dataflows/DF_Sql_Upsert_CustomerAccounts')]"
+			]
+		},
+		{
+			"name": "[concat(parameters('factoryName'), '/Pl0_Master')]",
+			"type": "Microsoft.DataFactory/factories/pipelines",
+			"apiVersion": "2018-06-01",
+			"properties": {
+				"activities": [
+					{
+						"name": "Run_Ingest_Bronze",
+						"type": "ExecutePipeline",
+						"dependsOn": [],
+						"policy": {
+							"secureInput": false
+						},
+						"userProperties": [],
+						"typeProperties": {
+							"pipeline": {
+								"referenceName": "Pl1_Ingest_Bronze",
+								"type": "PipelineReference"
+							},
+							"waitOnCompletion": true,
+							"parameters": {
+								"fileList": "@pipeline().parameters.fileList"
+							}
+						}
+					},
+					{
+						"name": "Run_Bronze_To_Silver",
+						"type": "ExecutePipeline",
+						"dependsOn": [
+							{
+								"activity": "Run_Ingest_Bronze",
+								"dependencyConditions": [
+									"Succeeded"
+								]
+							}
+						],
+						"policy": {
+							"secureInput": false
+						},
+						"userProperties": [],
+						"typeProperties": {
+							"pipeline": {
+								"referenceName": "Pl2_Bronze_To_Silver",
+								"type": "PipelineReference"
+							},
+							"waitOnCompletion": true,
+							"parameters": {}
+						}
+					},
+					{
+						"name": "Run_Silver_To_Sql",
+						"type": "ExecutePipeline",
+						"dependsOn": [
+							{
+								"activity": "Run_Bronze_To_Silver",
+								"dependencyConditions": [
+									"Succeeded"
+								]
+							}
+						],
+						"policy": {
+							"secureInput": false
+						},
+						"userProperties": [],
+						"typeProperties": {
+							"pipeline": {
+								"referenceName": "Pl3_Silver_To_Sql",
+								"type": "PipelineReference"
+							},
+							"waitOnCompletion": true,
+							"parameters": {
+								"sqlSchema": {
+									"value": "@pipeline().parameters.sqlSchema",
+									"type": "Expression"
+								},
+								"sqlTable": "@pipeline().parameters.sqlTable"
+							}
+						}
+					}
+				],
+				"policy": {
+					"elapsedTimeMetric": {}
+				},
+				"parameters": {
+					"fileList": {
+						"type": "array",
+						"defaultValue": [
+							"accounts.csv",
+							"customers.csv",
+							"loan_payments.csv",
+							"loans.csv",
+							"transactions.csv"
+						]
+					},
+					"sqlSchema": {
+						"type": "string",
+						"defaultValue": "dbo"
+					},
+					"sqlTable": {
+						"type": "string",
+						"defaultValue": "customer_accounts"
+					}
+				},
+				"annotations": []
+			},
+			"dependsOn": [
+				"[concat(variables('factoryId'), '/pipelines/Pl1_Ingest_Bronze')]",
+				"[concat(variables('factoryId'), '/pipelines/Pl2_Bronze_To_Silver')]",
+				"[concat(variables('factoryId'), '/pipelines/Pl3_Silver_To_Sql')]"
+			]
 		}
 	]
 }
