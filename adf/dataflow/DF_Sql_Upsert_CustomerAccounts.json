@@ -26,7 +26,15 @@
 					"name": "srcSqlTarget"
 				}
 			],
-			"sinks": [],
+			"sinks": [
+				{
+					"dataset": {
+						"referenceName": "AzureSqlTable1",
+						"type": "DatasetReference"
+					},
+					"name": "sinkSql"
+				}
+			],
 			"transformations": [
 				{
 					"name": "joinCustomer"
@@ -133,7 +141,18 @@
 				"     skipDuplicateMapInputs: true,",
 				"     skipDuplicateMapOutputs: true) ~> selectFinal",
 				"selectFinal derive(last_updated = currentTimestamp()) ~> addTimestamp",
-				"addTimestamp alterRow(upsertIf(true())) ~> upsertRows"
+				"addTimestamp alterRow(upsertIf(true())) ~> upsertRows",
+				"upsertRows sink(allowSchemaDrift: true,",
+				"     validateSchema: false,",
+				"     deletable:false,",
+				"     insertable:false,",
+				"     updateable:false,",
+				"     upsertable:true,",
+				"     keys:['account_id'],",
+				"     format: 'table',",
+				"     skipDuplicateMapInputs: true,",
+				"     skipDuplicateMapOutputs: true,",
+				"     errorHandlingOption: 'stopOnFirstError') ~> sinkSql"
 			]
 		}
 	}
