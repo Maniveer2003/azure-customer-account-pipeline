@@ -1,0 +1,100 @@
+{
+	"name": "Pl0_Master",
+	"properties": {
+		"activities": [
+			{
+				"name": "Run_Ingest_Bronze",
+				"type": "ExecutePipeline",
+				"dependsOn": [],
+				"policy": {
+					"secureInput": false
+				},
+				"userProperties": [],
+				"typeProperties": {
+					"pipeline": {
+						"referenceName": "Pl1_Ingest_Bronze",
+						"type": "PipelineReference"
+					},
+					"waitOnCompletion": true,
+					"parameters": {
+						"fileList": "@pipeline().parameters.fileList"
+					}
+				}
+			},
+			{
+				"name": "Run_Bronze_To_Silver",
+				"type": "ExecutePipeline",
+				"dependsOn": [
+					{
+						"activity": "Run_Ingest_Bronze",
+						"dependencyConditions": [
+							"Succeeded"
+						]
+					}
+				],
+				"policy": {
+					"secureInput": false
+				},
+				"userProperties": [],
+				"typeProperties": {
+					"pipeline": {
+						"referenceName": "Pl2_Bronze_To_Silver",
+						"type": "PipelineReference"
+					},
+					"waitOnCompletion": true
+				}
+			},
+			{
+				"name": "Run_Silver_To_Sql",
+				"type": "ExecutePipeline",
+				"dependsOn": [
+					{
+						"activity": "Run_Bronze_To_Silver",
+						"dependencyConditions": [
+							"Succeeded"
+						]
+					}
+				],
+				"policy": {
+					"secureInput": false
+				},
+				"userProperties": [],
+				"typeProperties": {
+					"pipeline": {
+						"referenceName": "Pl3_Silver_To_Sql",
+						"type": "PipelineReference"
+					},
+					"waitOnCompletion": true,
+					"parameters": {
+						"sqlSchema": {
+							"value": "@pipeline().parameters.sqlSchema",
+							"type": "Expression"
+						},
+						"sqlTable": "@pipeline().parameters.sqlTable"
+					}
+				}
+			}
+		],
+		"parameters": {
+			"fileList": {
+				"type": "array",
+				"defaultValue": [
+					"accounts.csv",
+					"customers.csv",
+					"loan_payments.csv",
+					"loans.csv",
+					"transactions.csv"
+				]
+			},
+			"sqlSchema": {
+				"type": "string",
+				"defaultValue": "dbo"
+			},
+			"sqlTable": {
+				"type": "string",
+				"defaultValue": "customer_accounts"
+			}
+		},
+		"annotations": []
+	}
+}
