@@ -17,12 +17,40 @@
 						"type": "LinkedServiceReference"
 					},
 					"name": "srcSilverCustomers"
+				},
+				{
+					"dataset": {
+						"referenceName": "AzureSqlTable1",
+						"type": "DatasetReference"
+					},
+					"name": "srcSqlTarget"
 				}
 			],
 			"sinks": [],
 			"transformations": [
 				{
 					"name": "joinCustomer"
+				},
+				{
+					"name": "selectColumns"
+				},
+				{
+					"name": "addHash"
+				},
+				{
+					"name": "lookupTarget"
+				},
+				{
+					"name": "filterChanged"
+				},
+				{
+					"name": "selectFinal"
+				},
+				{
+					"name": "addTimestamp"
+				},
+				{
+					"name": "upsertRows"
 				}
 			],
 			"scriptLines": [
@@ -53,11 +81,59 @@
 				"     format: 'delta',",
 				"     fileSystem: 'silver',",
 				"     folderPath: 'customers') ~> srcSilverCustomers",
+				"source(output(",
+				"          tgt_account_id as integer,",
+				"          existing_hash as string",
+				"     ),",
+				"     allowSchemaDrift: true,",
+				"     validateSchema: false,",
+				"     isolationLevel: 'READ_UNCOMMITTED',",
+				"     query: 'SELECT account_id AS tgt_account_id, row_hash AS existing_hash FROM dbo.customer_accounts',",
+				"     format: 'query') ~> srcSqlTarget",
 				"srcSilverAccounts, srcSilverCustomers join(srcSilverAccounts@customer_id == srcSilverCustomers@customer_id,",
 				"     joinType:'inner',",
 				"     matchType:'exact',",
 				"     ignoreSpaces: false,",
-				"     broadcast: 'auto')~> joinCustomer"
+				"     broadcast: 'auto')~> joinCustomer",
+				"joinCustomer select(mapColumn(",
+				"          account_id,",
+				"          customer_id = srcSilverAccounts@customer_id,",
+				"          account_type,",
+				"          balance,",
+				"          first_name,",
+				"          last_name,",
+				"          address,",
+				"          city,",
+				"          state,",
+				"          zip",
+				"     ),",
+				"     skipDuplicateMapInputs: true,",
+				"     skipDuplicateMapOutputs: true) ~> selectColumns",
+				"selectColumns derive(full_name = concat(first_name, ' ', last_name),",
+				"          row_hash = sha2(256, account_id, customer_id, account_type, balance, first_name, last_name, address, city, state, zip)) ~> addHash",
+				"addHash, srcSqlTarget lookup(account_id == tgt_account_id,",
+				"     multiple: false,",
+				"     pickup: 'any',",
+				"     broadcast: 'auto')~> lookupTarget",
+				"lookupTarget filter(isNull(existing_hash) || existing_hash != row_hash) ~> filterChanged",
+				"filterChanged select(mapColumn(",
+				"          account_id,",
+				"          customer_id,",
+				"          account_type,",
+				"          balance,",
+				"          first_name,",
+				"          last_name,",
+				"          address,",
+				"          city,",
+				"          state,",
+				"          zip,",
+				"          full_name,",
+				"          row_hash",
+				"     ),",
+				"     skipDuplicateMapInputs: true,",
+				"     skipDuplicateMapOutputs: true) ~> selectFinal",
+				"selectFinal derive(last_updated = currentTimestamp()) ~> addTimestamp",
+				"addTimestamp alterRow(upsertIf(true())) ~> upsertRows"
 			]
 		}
 	}
